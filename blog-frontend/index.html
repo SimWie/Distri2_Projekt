@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HFTM Blog – Distributed Systems 2</title>
+    <!-- Tailwind CSS via CDN (no Node.js / npm required) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220%22><text y=%2226%22 font-size=%2226%22>🚀</text></svg>">
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+    <!-- Header -->
+    <header class="bg-indigo-900 text-white shadow-md">
+        <div class="max-w-5xl mx-auto px-4 py-4 flex flex-wrap justify-between items-center gap-4">
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight">HFTM Blog Showcase</h1>
+                <p class="text-xs text-indigo-200">Distributed Systems 2 – Quarkus, Kafka & Azure Cloud</p>
+            </div>
+            <!-- API Endpoint Config -->
+            <div class="flex items-center gap-2 text-xs">
+                <span class="text-indigo-200">Backend API:</span>
+                <input id="apiUrl" type="text" value="http://localhost:8080" 
+                       class="bg-indigo-950 border border-indigo-700 rounded px-2 py-1 text-white font-mono w-56 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                       placeholder="http://localhost:8080">
+                <button onclick="fetchBlogs()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1 rounded transition">
+                    Aktualisieren
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-5xl mx-auto px-4 py-8 grid grid-cols-1 md:grid-cols-3 gap-8">
+        <!-- Left Column: Login & Form -->
+        <section class="md:col-span-1 space-y-6">
+            
+            <!-- Login Card -->
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <h2 class="text-sm font-semibold mb-3 text-slate-800 flex items-center justify-between">
+                    <span class="flex items-center gap-2">🔐 Keycloak Login</span>
+                    <span id="authStatusBadge" class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                        Nicht angemeldet
+                    </span>
+                </h2>
+
+                <!-- Login Form (displayed when logged out) -->
+                <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-3">
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Benutzername</label>
+                        <input id="loginUser" type="text" required value="alice"
+                               class="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                               placeholder="z.B. alice oder bob">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Passwort</label>
+                        <input id="loginPass" type="password" required value="alice"
+                               class="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                               placeholder="Passwort">
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Keycloak Auth-URL</label>
+                        <input id="keycloakUrl" type="text" value="http://localhost:8180" 
+                               class="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs font-mono focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                               placeholder="http://localhost:8180">
+                    </div>
+
+                    <p class="text-[10px] text-slate-400 leading-tight">
+                        Hinweis: Für diese Demo wird vereinfacht der Direct-Access-Grant (Resource Owner Password Credentials) verwendet.
+                    </p>
+
+                    <button type="submit" id="loginBtn"
+                            class="w-full bg-slate-800 hover:bg-slate-900 text-white font-medium py-1.5 rounded text-xs transition">
+                        Anmelden & Token holen
+                    </button>
+                    <div id="loginAlert" class="hidden p-2 rounded text-[11px] font-medium"></div>
+                </form>
+
+                <!-- Session Info (displayed when logged in) -->
+                <div id="sessionInfo" class="hidden space-y-3">
+                    <div class="bg-indigo-50 border border-indigo-100 rounded p-2.5 text-xs">
+                        <div class="flex justify-between items-center mb-1">
+                            <span class="text-slate-500">Angemeldet als:</span>
+                            <span id="sessionUser" class="font-bold text-indigo-900">alice</span>
+                        </div>
+                        <div class="flex justify-between items-center mb-1">
+                            <span class="text-slate-500">Rollen:</span>
+                            <span id="sessionRoles" class="font-mono text-[10px] bg-indigo-200 text-indigo-800 px-1 rounded">admin</span>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Aktiver JWT Access-Token:</label>
+                        <textarea id="tokenDisplay" readonly rows="2" 
+                                  class="w-full border border-slate-200 rounded px-2 py-1 text-[10px] font-mono bg-slate-50 text-slate-600 break-all select-all"></textarea>
+                    </div>
+
+                    <button type="button" onclick="handleLogout()"
+                            class="w-full border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium py-1 rounded text-xs transition">
+                        Abmelden
+                    </button>
+                </div>
+            </div>
+
+            <!-- New Blog Post Form -->
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 sticky top-4">
+                <h2 class="text-lg font-semibold mb-4 text-slate-800 flex items-center gap-2">
+                    <span>✍️</span> Neuer Beitrag
+                </h2>
+                <form id="blogForm" onsubmit="createBlog(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">Titel</label>
+                        <input id="title" type="text" required
+                               class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                               placeholder="z.B. Event-Driven Microservices">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">Autor</label>
+                        <input id="author" type="text" required value="alice"
+                               class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                               placeholder="Dein Name">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">Inhalt</label>
+                        <textarea id="content" rows="4" required
+                                  class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                                  placeholder="Schreibe deinen Text... (Tipp: 'sucks' testen für asynchrone Ablehnung via Kafka)"></textarea>
+                    </div>
+
+                    <button type="submit" id="submitBtn"
+                            class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-lg text-sm shadow transition flex justify-center items-center gap-2">
+                        <span>Veröffentlichen</span>
+                    </button>
+                </form>
+
+                <div id="statusAlert" class="hidden mt-4 p-3 rounded text-xs font-medium"></div>
+            </div>
+        </section>
+
+        <!-- Right Column: Blog Feed -->
+        <section class="md:col-span-2 space-y-4">
+            <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
+                <h2 class="text-lg font-semibold text-slate-800 flex items-center gap-2">
+                    <span>📰</span> Blog-Feed (<span id="blogCount">0</span>)
+                </h2>
+                <div class="flex items-center gap-4 text-xs text-slate-500">
+                    <!-- Live Search Input -->
+                    <input id="searchQuery" type="text" oninput="debounceFetch()" placeholder="🔍 Suche..."
+                           class="border border-slate-200 rounded px-2 py-1 text-xs focus:ring-1 focus:ring-indigo-500 focus:outline-none w-36">
+                    <label class="flex items-center gap-1 cursor-pointer">
+                        <input type="checkbox" id="autoRefresh" checked class="rounded text-indigo-600">
+                        <span>Auto-Refresh (3s)</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Blog List Container -->
+            <div id="blogList" class="space-y-4">
+                <div class="p-8 text-center text-slate-400">Lade Beiträge...</div>
+            </div>
+        </section>
+    </main>
+
+    <!-- JavaScript Client -->
+    <script>
+        const blogList = document.getElementById('blogList');
+        const blogCount = document.getElementById('blogCount');
+        const statusAlert = document.getElementById('statusAlert');
+        const submitBtn = document.getElementById('submitBtn');
+        const loginAlert = document.getElementById('loginAlert');
+
+        let currentToken = '';
+        let currentUser = null;
+
+        function getBaseUrl() {
+            return document.getElementById('apiUrl').value.replace(/\/+$/, '');
+        }
+
+        function getKeycloakUrl() {
+            return document.getElementById('keycloakUrl').value.replace(/\/+$/, '');
+        }
+
+        async function handleLogin(e) {
+            e.preventDefault();
+            const username = document.getElementById('loginUser').value;
+            const password = document.getElementById('loginPass').value;
+            const kcUrl = getKeycloakUrl();
+            const loginBtn = document.getElementById('loginBtn');
+
+            loginBtn.disabled = true;
+            loginBtn.textContent = 'Authentifiziere...';
+            showLoginAlert(null);
+
+            const tokenUrl = `${kcUrl}/realms/blog/protocol/openid-connect/token`;
+            const params = new URLSearchParams();
+            params.append('grant_type', 'password');
+            params.append('client_id', 'backend-service');
+            params.append('client_secret', 'secret!');
+            params.append('username', username);
+            params.append('password', password);
+
+            try {
+                const response = await fetch(tokenUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: params
+                });
+
+                if (!response.ok) {
+                    throw new Error('Anmeldung fehlgeschlagen. Benutzer/Passwort prüfen.');
+                }
+
+                const data = await response.json();
+                currentToken = data.access_token;
+                currentUser = parseJwt(currentToken);
+
+                // Update UI state
+                document.getElementById('loginForm').classList.add('hidden');
+                document.getElementById('sessionInfo').classList.remove('hidden');
+                document.getElementById('sessionUser').textContent = username;
+                document.getElementById('tokenDisplay').value = currentToken;
+                document.getElementById('author').value = username;
+
+                const roles = currentUser?.realm_access?.roles || [];
+                document.getElementById('sessionRoles').textContent = roles.join(', ') || 'keine';
+
+                const badge = document.getElementById('authStatusBadge');
+                badge.textContent = `🟢 ${username}`;
+                badge.className = 'text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+
+                showAlert('success', `Erfolgreich angemeldet als ${username}!`);
+            } catch (err) {
+                showLoginAlert(err.message || 'Keycloak nicht erreichbar');
+            } finally {
+                loginBtn.disabled = false;
+                loginBtn.textContent = 'Anmelden & Token holen';
+            }
+        }
+
+        function handleLogout() {
+            currentToken = '';
+            currentUser = null;
+            document.getElementById('sessionInfo').classList.add('hidden');
+            document.getElementById('loginForm').classList.remove('hidden');
+            document.getElementById('tokenDisplay').value = '';
+
+            const badge = document.getElementById('authStatusBadge');
+            badge.textContent = 'Nicht angemeldet';
+            badge.className = 'text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600';
+
+            showAlert('info', 'Erfolgreich abgemeldet.');
+            fetchBlogs();
+        }
+
+        function parseJwt(token) {
+            try {
+                const base64Url = token.split('.')[1];
+                const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+                return JSON.parse(decodeURIComponent(atob(base64).split('').map(c => {
+                    return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+                }).join('')));
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function showLoginAlert(msg) {
+            if (!msg) {
+                loginAlert.classList.add('hidden');
+                return;
+            }
+            loginAlert.textContent = msg;
+            loginAlert.className = 'p-2 rounded text-[11px] font-medium bg-rose-50 text-rose-700';
+            loginAlert.classList.remove('hidden');
+        }
+
+        let debounceTimer;
+        function debounceFetch() {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(fetchBlogs, 300);
+        }
+
+        async function fetchBlogs() {
+            const search = document.getElementById('searchQuery').value.trim();
+            const queryParams = search ? `?searchString=${encodeURIComponent(search)}` : '';
+            const url = `${getBaseUrl()}/blogs${queryParams}`;
+
+            try {
+                const headers = {};
+                if (currentToken) {
+                    headers['Authorization'] = `Bearer ${currentToken}`;
+                }
+
+                const response = await fetch(url, { headers });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const blogs = await response.json();
+                renderBlogs(blogs);
+            } catch (err) {
+                blogList.innerHTML = `
+                    <div class="p-6 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-sm">
+                        <p class="font-bold">Verbindung fehlgeschlagen</p>
+                        <p class="text-xs mt-1">Backend unter <code>${url}</code> nicht erreichbar. Prüfe ob der Service läuft und CORS aktiv ist.</p>
+                    </div>`;
+            }
+        }
+
+        function renderBlogs(blogs) {
+            blogCount.textContent = blogs.length;
+            if (blogs.length === 0) {
+                blogList.innerHTML = `<div class="p-8 bg-white border border-slate-200 rounded-xl text-center text-slate-400 text-sm">Keine passenden Blog-Einträge vorhanden.</div>`;
+                return;
+            }
+
+            const isAdmin = currentUser?.realm_access?.roles?.includes('admin');
+
+            blogList.innerHTML = blogs.map(blog => {
+                let badge = '';
+                if (blog.valid === true) {
+                    badge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Gültig
+                             </span>`;
+                } else if (blog.validationDate) {
+                    badge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-100 text-rose-800">
+                                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Abgelehnt
+                             </span>`;
+                } else {
+                    badge = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 animate-pulse">
+                                <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> In Prüfung (Kafka)
+                             </span>`;
+                }
+
+                const dateStr = blog.validationDate 
+                    ? new Date(blog.validationDate).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                    : 'asynchron';
+
+                const deleteBtn = isAdmin ? `
+                    <button onclick="deleteBlog(${blog.id})" title="Löschen (Admin)" 
+                            class="text-slate-400 hover:text-rose-600 transition px-1.5 py-0.5 rounded text-xs">
+                        🗑️
+                    </button>
+                ` : '';
+
+                return `
+                    <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:shadow transition">
+                        <div class="flex justify-between items-start gap-4 mb-2">
+                            <div>
+                                <h3 class="font-bold text-slate-900 text-base">${escapeHtml(blog.title || 'Ohne Titel')}</h3>
+                                <p class="text-xs text-slate-400">Von <span class="font-medium text-slate-600">${escapeHtml(blog.author || 'Anonym')}</span> • ID #${blog.id}</p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                ${badge}
+                                ${deleteBtn}
+                            </div>
+                        </div>
+                        <p class="text-sm text-slate-700 whitespace-pre-line mt-2">${escapeHtml(blog.content || '')}</p>
+                        <div class="mt-3 pt-2 border-t border-slate-100 flex justify-between items-center text-[11px] text-slate-400">
+                            <span>Status-Zeitstempel: ${dateStr}</span>
+                            <span class="text-indigo-600 font-mono">Microprofile Reactive Messaging</span>
+                        </div>
+                    </article>`;
+            }).join('');
+        }
+
+        async function createBlog(e) {
+            e.preventDefault();
+            const title = document.getElementById('title').value;
+            const author = document.getElementById('author').value;
+            const content = document.getElementById('content').value;
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Wird gesendet...';
+            statusAlert.className = 'hidden';
+
+            const headers = { 'Content-Type': 'application/json' };
+            if (currentToken) {
+                headers['Authorization'] = `Bearer ${currentToken}`;
+            }
+
+            try {
+                const response = await fetch(`${getBaseUrl()}/blogs`, {
+                    method: 'POST',
+                    headers: headers,
+                    body: JSON.stringify({ title, author, content })
+                });
+
+                if (!response.ok) {
+                    if (response.status === 401) {
+                        throw new Error('401 Unauthorized: Bitte oben mit Keycloak anmelden!');
+                    }
+                    if (response.status === 403) {
+                        throw new Error('403 Forbidden: Nur Benutzer mit Rolle "admin" (z.B. Alice) dürfen posten!');
+                    }
+                    const text = await response.text();
+                    throw new Error(`Fehler ${response.status}: ${text || response.statusText}`);
+                }
+
+                // Reset form fields after successful post
+                document.getElementById('title').value = '';
+                document.getElementById('content').value = '';
+                showAlert('success', 'Beitrag erstellt! Wird asynchron via Kafka validiert...');
+                fetchBlogs();
+            } catch (err) {
+                showAlert('error', err.message);
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Veröffentlichen';
+            }
+        }
+
+        async function deleteBlog(id) {
+            if (!confirm(`Möchtest du Blog #${id} wirklich löschen?`)) return;
+
+            try {
+                const response = await fetch(`${getBaseUrl()}/blogs/${id}`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': `Bearer ${currentToken}` }
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Löschen fehlgeschlagen (Status ${response.status})`);
+                }
+                showAlert('success', `Blog #${id} gelöscht.`);
+                fetchBlogs();
+            } catch (err) {
+                showAlert('error', err.message);
+            }
+        }
+
+        function showAlert(type, message) {
+            statusAlert.classList.remove('hidden', 'bg-emerald-50', 'text-emerald-800', 'bg-rose-50', 'text-rose-800', 'bg-slate-100', 'text-slate-800');
+            if (type === 'success') {
+                statusAlert.classList.add('bg-emerald-50', 'text-emerald-800');
+            } else if (type === 'error') {
+                statusAlert.classList.add('bg-rose-50', 'text-rose-800');
+            } else {
+                statusAlert.classList.add('bg-slate-100', 'text-slate-800');
+            }
+            statusAlert.textContent = message;
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/[&<>'"]/g, tag => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+            }[tag] || tag));
+        }
+
+        // Initial fetch & polling interval
+        fetchBlogs();
+        setInterval(() => {
+            if (document.getElementById('autoRefresh').checked) {
+                fetchBlogs();
+            }
+        }, 3000);
+    </script>
+</body>
+</html>

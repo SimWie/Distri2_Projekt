@@ -1,0 +1,119 @@
+name: hftm-blog-app
+
+services:
+  # ============================================================================
+  # MySQL Database (Reachable at localhost:3306)
+  # ============================================================================
+  blog-mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: blogdb
+      MYSQL_USER: dbuser
+      MYSQL_PASSWORD: dbpassword
+    ports:
+      - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # ============================================================================
+  # Keycloak Identity Provider (Reachable at http://localhost:8180)
+  # Imports the preconfigured blog realm on startup
+  # ============================================================================
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0.5
+    command: start-dev --import-realm
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_HTTP_PORT: 8180
+      KC_HOSTNAME_URL: http://localhost:8180
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./keycloak/blog-realm.json:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      - "8180:8180"
+
+  # ============================================================================
+  # Blog-Backend (Quarkus Service 1, Port 8080)
+  # ============================================================================
+  blog-backend:
+    build:
+      context: ./blog-backend
+      dockerfile: src/main/docker/Dockerfile.jvm
+    image: hftm-inf/blog-backend:latest
+    environment:
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:mysql://blog-mysql:3306/blogdb
+      QUARKUS_DATASOURCE_USERNAME: dbuser
+      QUARKUS_DATASOURCE_PASSWORD: dbpassword
+      QUARKUS_OIDC_AUTH_SERVER_URL: http://keycloak:8180/realms/blog
+      QUARKUS_OIDC_CLIENT_ID: backend-service
+      QUARKUS_OIDC_CREDENTIALS_SECRET: secret!
+    ports:
+      - "8080:8080"
+    depends_on:
+      blog-mysql:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+
+  # ============================================================================
+  # Blog-Frontend (Static Webapp via Nginx, Port 3000)
+  # Reachable at http://localhost:3000
+  # ============================================================================
+  blog-frontend:
+    image: nginx:alpine
+    volumes:
+      - ./blog-frontend:/usr/share/nginx/html:ro
+    ports:
+      - "3000:80"
+
+  # ============================================================================
+  # OPTIONAL / FOR UNIT 05 & 06 (Messaging & Streaming):
+  # Uncomment the following services when introducing Kafka / Redpanda:
+  # ============================================================================
+  # redpanda-0:
+  #   image: redpandadata/redpanda:v24.1.2
+  #   command:
+  #     - redpanda
+  #     - start
+  #     - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+  #     - --advertise-kafka-addr internal://redpanda-0:9092,external://localhost:19092
+  #     - --pandaproxy-addr internal://0.0.0.0:8082,external://0.0.0.0:18082
+  #     - --advertise-pandaproxy-addr internal://redpanda-0:8082,external://localhost:18082
+  #     - --schema-registry-addr internal://0.0.0.0:8081,external://0.0.0.0:18081
+  #     - --rpc-addr redpanda-0:33145
+  #     - --advertise-rpc-addr redpanda-0:33145
+  #     - --smp 1
+  #     - --memory 1G
+  #     - --mode dev-container
+  #     - --default-log-level=warn
+  #   ports:
+  #     - "19092:19092"
+  #     - "18081:18081"
+  #     - "18082:18082"
+  #
+  # console:
+  #   image: redpandadata/console:v2.8.2
+  #   environment:
+  #     KAFKA_BROKERS: redpanda-0:9092
+  #   ports:
+  #     - "8081:8080"
+  #   depends_on:
+  #     - redpanda-0
+  #
+  # text-validator:
+  #   build:
+  #     context: ./text-validator
+  #     dockerfile: src/main/docker/Dockerfile.jvm
+  #   image: hftm-inf/text-validator:latest
+  #   environment:
+  #     KAFKA_BOOTSTRAP_SERVERS: redpanda-0:9092
+  #   ports:
+  #     - "8082:8082"
+  #   depends_on:
+  #     - redpanda-0
