@@ -47,4 +47,5 @@ jobs:
       - name: Deploy to Container App
         run: |
           az containerapp update \
-            az containerapp update -n blog-backend -g d-rg-blog-system --image ghcr.io/simwie/blog-backend:latest
+            -n blog-backend -g d-rg-blog-system \
+            --image $IMAGE:${{ github.sha }}
